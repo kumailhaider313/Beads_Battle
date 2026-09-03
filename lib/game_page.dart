@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'models.dart';
 import 'board_painter.dart';
 
@@ -28,12 +29,24 @@ class _GamePageState extends State<GamePage> {
   late String message;
   bool isGameOver = false;
   bool _isComputerThinking = false;
+  
+  final AudioPlayer _audioPlayer = AudioPlayer();
 
   @override
   void initState() {
     super.initState();
     message = "${widget.p1Name}'s Turn";
     _initializeBoard();
+  }
+
+  @override
+  void dispose() {
+    _audioPlayer.dispose();
+    super.dispose();
+  }
+
+  void _playSound(String fileName) {
+    _audioPlayer.play(AssetSource('sounds/$fileName'), mode: PlayerMode.lowLatency);
   }
 
   void _initializeBoard() {
@@ -89,6 +102,7 @@ class _GamePageState extends State<GamePage> {
       if (selectedPoint == null) {
         if (piece == turn) {
           selectedPoint = p;
+          _playSound('tap.mp3');
           _calculateValidMoves(p);
         }
       } else {
@@ -99,6 +113,7 @@ class _GamePageState extends State<GamePage> {
           _makeMove(selectedPoint!, p);
         } else if (piece == turn) {
           selectedPoint = p;
+          _playSound('tap.mp3');
           _calculateValidMoves(p);
         } else {
           selectedPoint = null;
@@ -175,6 +190,12 @@ class _GamePageState extends State<GamePage> {
     String key = "${to.r},${to.c}";
     List<Point> victims = validMovesMap[key]!;
     
+    if (victims.isNotEmpty) {
+      _playSound('capture.mp3');
+    } else {
+      _playSound('move.mp3');
+    }
+
     // Update logic board
     board[to.r][to.c] = board[from.r][from.c];
     board[from.r][from.c] = null;
@@ -203,6 +224,7 @@ class _GamePageState extends State<GamePage> {
     if (player1Beads == 0 || player2Beads == 0) {
       isGameOver = true;
       message = player1Beads == 0 ? "${widget.p2Name} Wins!" : "${widget.p1Name} Wins!";
+      _playSound('win.mp3');
     } else {
       turn = turn == Player.one ? Player.two : Player.one;
       message = turn == Player.one ? "${widget.p1Name}'s Turn" : "${widget.p2Name}'s Turn";
@@ -288,14 +310,17 @@ class _GamePageState extends State<GamePage> {
     return Scaffold(
       backgroundColor: const Color(0xFFFDEBD0),
       appBar: AppBar(
-        title: const Text('BEADS BATTLE'),
+        title: const Text('Beads Battle'),
         centerTitle: true,
         backgroundColor: const Color(0xFF4E342E),
         foregroundColor: Colors.white,
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            onPressed: () => setState(() => _initializeBoard()),
+            onPressed: () {
+              _playSound('tap.mp3');
+              setState(() => _initializeBoard());
+            },
           )
         ],
       ),
@@ -499,7 +524,10 @@ class _GamePageState extends State<GamePage> {
               padding: const EdgeInsets.only(top: 10),
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),
-                onPressed: () => setState(() => _initializeBoard()),
+                onPressed: () {
+                  _playSound('tap.mp3');
+                  setState(() => _initializeBoard());
+                },
                 child: const Text("Play Again"),
               ),
             ),

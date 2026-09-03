@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'game_page.dart';
 
 class StartupPage extends StatefulWidget {
@@ -12,8 +13,22 @@ class _StartupPageState extends State<StartupPage> {
   final TextEditingController _p1Controller = TextEditingController(text: "Player 1");
   final TextEditingController _p2Controller = TextEditingController(text: "Player 2");
   bool _playWithComputer = false;
+  final AudioPlayer _audioPlayer = AudioPlayer();
+
+  @override
+  void dispose() {
+    _audioPlayer.dispose();
+    _p1Controller.dispose();
+    _p2Controller.dispose();
+    super.dispose();
+  }
+
+  void _playSound(String fileName) {
+    _audioPlayer.play(AssetSource('sounds/$fileName'), mode: PlayerMode.lowLatency);
+  }
 
   void _startGame() {
+    _playSound('tap.mp3');
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -65,7 +80,7 @@ class _StartupPageState extends State<StartupPage> {
                         flex: 1,
                         child: FittedBox(
                           child: Text(
-                            "BEADS BATTLE",
+                            "Beads Battle",
                             style: TextStyle(
                               fontSize: 40,
                               fontWeight: FontWeight.bold,
@@ -84,7 +99,10 @@ class _StartupPageState extends State<StartupPage> {
                                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                               value: _playWithComputer,
                               activeColor: const Color(0xFF4E342E),
-                              onChanged: (val) => setState(() => _playWithComputer = val),
+                              onChanged: (val) {
+                                _playSound('tap.mp3');
+                                setState(() => _playWithComputer = val);
+                              },
                             ),
                             const SizedBox(height: 10),
                             _buildNameField(_p1Controller,
