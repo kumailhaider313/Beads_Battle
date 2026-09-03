@@ -18,8 +18,12 @@ class _StartupPageState extends State<StartupPage> {
       context,
       MaterialPageRoute(
         builder: (context) => GamePage(
-          p1Name: _p1Controller.text.trim().isEmpty ? "Player 1" : _p1Controller.text.trim(),
-          p2Name: _playWithComputer ? "Computer" : (_p2Controller.text.trim().isEmpty ? "Player 2" : _p2Controller.text.trim()),
+          p1Name: _playWithComputer
+              ? "Computer"
+              : (_p1Controller.text.trim().isEmpty ? "Player 1" : _p1Controller.text.trim()),
+          p2Name: _playWithComputer
+              ? (_p1Controller.text.trim().isEmpty ? "Player 2" : _p1Controller.text.trim())
+              : (_p2Controller.text.trim().isEmpty ? "Player 2" : _p2Controller.text.trim()),
           isComputerMode: _playWithComputer,
         ),
       ),
@@ -83,7 +87,8 @@ class _StartupPageState extends State<StartupPage> {
                               onChanged: (val) => setState(() => _playWithComputer = val),
                             ),
                             const SizedBox(height: 10),
-                            _buildNameField(_p1Controller, "Player 1 Name", Colors.red[700]!),
+                            _buildNameField(_p1Controller,
+                                _playWithComputer ? "Your Name" : "Player 1 Name", Colors.red[700]!),
                             if (!_playWithComputer) ...[
                               const SizedBox(height: 10),
                               _buildNameField(_p2Controller, "Player 2 Name", Colors.blue[800]!),

@@ -72,6 +72,10 @@ class _GamePageState extends State<GamePage> {
     validMovesMap = {};
     message = "${widget.p1Name}'s Turn";
     isGameOver = false;
+
+    if (widget.isComputerMode && turn == Player.one) {
+      _triggerComputerMove();
+    }
   }
 
   void _onPointTap(int r, int c) {
@@ -203,7 +207,7 @@ class _GamePageState extends State<GamePage> {
       turn = turn == Player.one ? Player.two : Player.one;
       message = turn == Player.one ? "${widget.p1Name}'s Turn" : "${widget.p2Name}'s Turn";
 
-      if (widget.isComputerMode && turn == Player.two && !isGameOver) {
+      if (widget.isComputerMode && turn == Player.one && !isGameOver) {
         _triggerComputerMove();
       }
     }
@@ -219,14 +223,14 @@ class _GamePageState extends State<GamePage> {
     // AI Logic:
     // 1. Find all possible moves for all pieces
     // 2. Prioritize multi-captures, then single captures, then normal moves.
-    
+
     List<_MoveOption> allMoves = [];
     for (int r = 0; r < 5; r++) {
       for (int c = 0; c < 5; c++) {
-        if (board[r][c] == Player.two) {
+        if (board[r][c] == Player.one) {
           Point start = Point(r, c);
           Map<String, List<Point>> moves = {};
-          
+
           // Single moves
           for (int dr = -1; dr <= 1; dr++) {
             for (int dc = -1; dc <= 1; dc++) {
