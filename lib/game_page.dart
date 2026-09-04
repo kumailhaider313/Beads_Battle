@@ -318,7 +318,7 @@ class _GamePageState extends State<GamePage> {
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: () {
-              _playSound('tap.mp3');
+              _playSound('button.mp3');
               setState(() => _initializeBoard());
             },
           )
@@ -491,13 +491,6 @@ class _GamePageState extends State<GamePage> {
     return Stack(children: beads);
   }
 
-  Color _getColor(Player? p, bool isValid) {
-    if (isValid) return Colors.greenAccent[700]!.withOpacity(0.8);
-    if (p == Player.one) return Colors.red[700]!;
-    if (p == Player.two) return Colors.blue[800]!;
-    return Colors.transparent;
-  }
-
   Widget _buildBottomPanel() {
     return Container(
       width: double.infinity,
@@ -525,7 +518,7 @@ class _GamePageState extends State<GamePage> {
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),
                 onPressed: () {
-                  _playSound('tap.mp3');
+                  _playSound('button.mp3');
                   setState(() => _initializeBoard());
                 },
                 child: const Text("Play Again"),

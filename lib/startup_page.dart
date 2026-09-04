@@ -28,7 +28,7 @@ class _StartupPageState extends State<StartupPage> {
   }
 
   void _startGame() {
-    _playSound('tap.mp3');
+    _playSound('button.mp3');
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -98,9 +98,9 @@ class _StartupPageState extends State<StartupPage> {
                               title: const Text("Play with Computer",
                                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                               value: _playWithComputer,
-                              activeColor: const Color(0xFF4E342E),
+                              activeTrackColor: const Color(0xFF4E342E),
                               onChanged: (val) {
-                                _playSound('tap.mp3');
+                                _playSound('button.mp3');
                                 setState(() => _playWithComputer = val);
                               },
                             ),
