@@ -1,6 +1,6 @@
 # 🎮 Beads Battle (12 Beads / Baro Guti)
 
-**Beads Battle** is a modern, digital adaptation of the traditional board game known as **Baro Guti** (12 Beads). Built with Flutter, it features a polished wood-themed UI, smooth sliding animations, a challenging AI mode, and immersive sound effects.
+**BEADS BATTLE** is a modern, digital adaptation of the traditional board game known as **Baro Guti** (12 Beads). Built with Flutter, it features a polished wood-themed UI, smooth sliding animations, a challenging AI mode, and immersive sound effects.
 
 Developed by **Kumails Computer**.
 
