@@ -13,6 +13,7 @@ class _StartupPageState extends State<StartupPage> {
   final TextEditingController _p1Controller = TextEditingController(text: "Player 1");
   final TextEditingController _p2Controller = TextEditingController(text: "Player 2");
   bool _playWithComputer = false;
+  bool _showHints = true;
   final AudioPlayer _audioPlayer = AudioPlayer();
 
   @override
@@ -40,6 +41,7 @@ class _StartupPageState extends State<StartupPage> {
               ? (_p1Controller.text.trim().isEmpty ? "Player 2" : _p1Controller.text.trim())
               : (_p2Controller.text.trim().isEmpty ? "Player 2" : _p2Controller.text.trim()),
           isComputerMode: _playWithComputer,
+          showHints: _showHints,
         ),
       ),
     );
@@ -102,6 +104,16 @@ class _StartupPageState extends State<StartupPage> {
                               onChanged: (val) {
                                 _playSound('button.mp3');
                                 setState(() => _playWithComputer = val);
+                              },
+                            ),
+                            SwitchListTile(
+                              title: const Text("Show Move Hints",
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                              value: _showHints,
+                              activeTrackColor: const Color(0xFF4E342E),
+                              onChanged: (val) {
+                                _playSound('button.mp3');
+                                setState(() => _showHints = val);
                               },
                             ),
                             const SizedBox(height: 10),

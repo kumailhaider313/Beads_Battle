@@ -7,11 +7,13 @@ class GamePage extends StatefulWidget {
   final String p1Name;
   final String p2Name;
   final bool isComputerMode;
+  final bool showHints;
   const GamePage({
     super.key, 
     required this.p1Name, 
     required this.p2Name, 
     this.isComputerMode = false,
+    this.showHints = true,
   });
 
   @override
@@ -23,12 +25,13 @@ class _GamePageState extends State<GamePage> {
   List<Bead> beadList = [];
   Player turn = Player.one;
   Point? selectedPoint;
-  Map<String, List<Point>> validMovesMap = {}; // Maps "r,c" to list of captured beads
+  Map<String, _MoveData> validMovesMap = {}; // Maps "r,c" to MoveData (victims and path)
   int player1Beads = 12;
   int player2Beads = 12;
   late String message;
   bool isGameOver = false;
   bool _isComputerThinking = false;
+  bool _isAnimating = false;
   
   final AudioPlayer _audioPlayer = AudioPlayer();
 
@@ -92,7 +95,7 @@ class _GamePageState extends State<GamePage> {
   }
 
   void _onPointTap(int r, int c) {
-    if (isGameOver) return;
+    if (isGameOver || _isAnimating) return;
 
     Point p = Point(r, c);
     String key = "$r,$c";
@@ -136,16 +139,16 @@ class _GamePageState extends State<GamePage> {
         int nr = start.r + dr;
         int nc = start.c + dc;
         if (nr >= 0 && nr < 5 && nc >= 0 && nc < 5 && board[nr][nc] == null) {
-          validMovesMap["$nr,$nc"] = [];
+          validMovesMap["$nr,$nc"] = _MoveData(victims: [], path: [Point(nr, nc)]);
         }
       }
     }
 
     // 2. Recursive Jumps
-    _findJumpSequences(start, board, [], validMovesMap);
+    _findJumpSequences(start, board, [], [], validMovesMap);
   }
 
-  void _findJumpSequences(Point current, List<List<Player?>> currentBoard, List<Point> captured, Map<String, List<Point>> results) {
+  void _findJumpSequences(Point current, List<List<Player?>> currentBoard, List<Point> captured, List<Point> path, Map<String, _MoveData> results) {
     for (int dr = -1; dr <= 1; dr++) {
       for (int dc = -1; dc <= 1; dc++) {
         if (dr == 0 && dc == 0) continue;
@@ -168,9 +171,10 @@ class _GamePageState extends State<GamePage> {
 
             if (!captured.contains(capturedPoint)) {
               List<Point> newCaptured = List.from(captured)..add(capturedPoint);
+              List<Point> newPath = List.from(path)..add(landingPoint);
               
-              if (!results.containsKey(landingKey) || results[landingKey]!.length < newCaptured.length) {
-                results[landingKey] = newCaptured;
+              if (!results.containsKey(landingKey) || results[landingKey]!.victims.length < newCaptured.length) {
+                results[landingKey] = _MoveData(victims: newCaptured, path: newPath);
               }
 
               List<List<Player?>> nextBoard = currentBoard.map((row) => List<Player?>.from(row)).toList();
@@ -178,7 +182,7 @@ class _GamePageState extends State<GamePage> {
               nextBoard[midR][midC] = null;
               nextBoard[endR][endC] = turn;
 
-              _findJumpSequences(landingPoint, nextBoard, newCaptured, results);
+              _findJumpSequences(landingPoint, nextBoard, newCaptured, newPath, results);
             }
           }
         }
@@ -186,37 +190,60 @@ class _GamePageState extends State<GamePage> {
     }
   }
 
-  void _makeMove(Point from, Point to) {
+  Future<void> _makeMove(Point from, Point to) async {
     String key = "${to.r},${to.c}";
-    List<Point> victims = validMovesMap[key]!;
+    _MoveData moveData = validMovesMap[key]!;
     
-    if (victims.isNotEmpty) {
-      _playSound('capture.mp3');
-    } else {
-      _playSound('move.mp3');
-    }
+    setState(() {
+      _isAnimating = true;
+      validMovesMap = {}; // Clear highlights immediately
+    });
 
-    // Update logic board
-    board[to.r][to.c] = board[from.r][from.c];
-    board[from.r][from.c] = null;
-
-    // Update bead positions for animation
     var movingBead = beadList.firstWhere((b) => !b.isCaptured && b.r == from.r && b.c == from.c);
-    movingBead.r = to.r;
-    movingBead.c = to.c;
 
-    for (var v in victims) {
-      board[v.r][v.c] = null;
-      var victimBead = beadList.firstWhere((b) => !b.isCaptured && b.r == v.r && b.c == v.c);
-      victimBead.isCaptured = true;
+    // Follow the path point by point
+    for (int i = 0; i < moveData.path.length; i++) {
+      Point nextStep = moveData.path[i];
       
-      if (turn == Player.one) {
-        player2Beads--;
+      // Update logic and bead position
+      setState(() {
+        board[movingBead.r][movingBead.c] = null;
+        movingBead.r = nextStep.r;
+        movingBead.c = nextStep.c;
+        board[nextStep.r][nextStep.c] = turn;
+      });
+
+      // Play move or capture sound
+      bool stepIsJump = (from.r - nextStep.r).abs() > 1 || (from.c - nextStep.c).abs() > 1;
+      // Wait, in moveData.path, each step is a jump landing point except for single moves.
+      // But we need to remove the victim at each step.
+      
+      if (moveData.victims.isNotEmpty) {
+        _playSound('capture.mp3');
+        // The victim for this step is between the previous point and this point
+        Point prev = (i == 0) ? from : moveData.path[i-1];
+        int victimR = (prev.r + nextStep.r) ~/ 2;
+        int victimC = (prev.c + nextStep.c) ~/ 2;
+        
+        setState(() {
+          board[victimR][victimC] = null;
+          var victimBead = beadList.firstWhere((b) => !b.isCaptured && b.r == victimR && b.c == victimC);
+          victimBead.isCaptured = true;
+          
+          if (turn == Player.one) {
+            player2Beads--;
+          } else {
+            player1Beads--;
+          }
+        });
       } else {
-        player1Beads--;
+        _playSound('move.mp3');
       }
+
+      await Future.delayed(const Duration(milliseconds: 600)); // Wait for AnimatedPositioned
     }
 
+    setState(() => _isAnimating = false);
     _finalizeTurn();
   }
 
@@ -251,7 +278,7 @@ class _GamePageState extends State<GamePage> {
       for (int c = 0; c < 5; c++) {
         if (board[r][c] == Player.one) {
           Point start = Point(r, c);
-          Map<String, List<Point>> moves = {};
+          Map<String, _MoveData> moves = {};
 
           // Single moves
           for (int dr = -1; dr <= 1; dr++) {
@@ -261,19 +288,18 @@ class _GamePageState extends State<GamePage> {
               int nr = start.r + dr;
               int nc = start.c + dc;
               if (nr >= 0 && nr < 5 && nc >= 0 && nc < 5 && board[nr][nc] == null) {
-                moves["$nr,$nc"] = [];
+                moves["$nr,$nc"] = _MoveData(victims: [], path: [Point(nr, nc)]);
               }
             }
           }
           // Jumps
-          _findJumpSequences(start, board, [], moves);
+          _findJumpSequences(start, board, [], [], moves);
 
-          moves.forEach((target, captured) {
-            List<String> parts = target.split(',');
+          moves.forEach((target, data) {
             allMoves.add(_MoveOption(
               from: start,
-              to: Point(int.parse(parts[0]), int.parse(parts[1])),
-              victims: captured,
+              to: data.path.last,
+              moveData: data,
             ));
           });
         }
@@ -283,23 +309,22 @@ class _GamePageState extends State<GamePage> {
     if (allMoves.isNotEmpty) {
       // Sort: Most victims first, then distance to center (row 2, col 2) for variety
       allMoves.sort((a, b) {
-        if (b.victims.length != a.victims.length) {
-          return b.victims.length.compareTo(a.victims.length);
+        if (b.moveData.victims.length != a.moveData.victims.length) {
+          return b.moveData.victims.length.compareTo(a.moveData.victims.length);
         }
         double distA = (a.to.r - 2).abs() + (a.to.c - 2).abs().toDouble();
         double distB = (b.to.r - 2).abs() + (b.to.c - 2).abs().toDouble();
         return distA.compareTo(distB);
       });
 
-      // Pick top move (or add slight randomness to top 2 if they have equal kills)
+      // Pick top move
       _MoveOption best = allMoves.first;
       
       setState(() {
         _isComputerThinking = false;
-        // Mocking the taps to trigger state changes
-        validMovesMap = { "${best.to.r},${best.to.c}": best.victims };
-        _makeMove(best.from, best.to);
+        validMovesMap = { "${best.to.r},${best.to.c}": best.moveData };
       });
+      _makeMove(best.from, best.to);
     } else {
       setState(() => _isComputerThinking = false);
     }
@@ -342,7 +367,7 @@ class _GamePageState extends State<GamePage> {
               const Spacer(),
               Center(
                 child: AbsorbPointer(
-                  absorbing: _isComputerThinking,
+                  absorbing: _isComputerThinking || _isAnimating,
                   child: SizedBox(
                     width: totalBoardSize,
                     height: totalBoardSize,
@@ -463,7 +488,7 @@ class _GamePageState extends State<GamePage> {
                 width: hitAreaSize,
                 height: hitAreaSize,
                 alignment: Alignment.center,
-                child: isValid 
+                child: (isValid && widget.showHints)
                   ? Container(
                       width: beadSize * 0.8,
                       height: beadSize * 0.8,
@@ -533,6 +558,12 @@ class _GamePageState extends State<GamePage> {
 class _MoveOption {
   final Point from;
   final Point to;
+  final _MoveData moveData;
+  _MoveOption({required this.from, required this.to, required this.moveData});
+}
+
+class _MoveData {
   final List<Point> victims;
-  _MoveOption({required this.from, required this.to, required this.victims});
+  final List<Point> path; // The sequence of landing points
+  _MoveData({required this.victims, required this.path});
 }
