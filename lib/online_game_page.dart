@@ -188,19 +188,18 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
       validMovesMap = {};
     });
 
-    Point currentFrom = from;
+    Point stepFrom = from;
     for (int i = 0; i < moveData.path.length; i++) {
       Point nextStep = moveData.path[i];
       
       setState(() {
-        board[currentFrom.r][currentFrom.c] = null;
-        currentFrom = nextStep;
+        board[stepFrom.r][stepFrom.c] = null;
         board[nextStep.r][nextStep.c] = localPlayer;
       });
 
       if (moveData.victims.isNotEmpty) {
         _playSound('capture.mp3');
-        Point prev = (i == 0) ? from : moveData.path[i-1];
+        Point prev = stepFrom;
         int victimR = (prev.r + nextStep.r) ~/ 2;
         int victimC = (prev.c + nextStep.c) ~/ 2;
         
@@ -216,6 +215,7 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
         _playSound('move.mp3');
       }
 
+      stepFrom = nextStep;
       await Future.delayed(const Duration(milliseconds: 500));
     }
 
@@ -265,7 +265,9 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
       builder: (context, snapshot) {
         if (snapshot.hasData && snapshot.data!.isNotEmpty) {
           var data = snapshot.data!.first;
-          _updateBoardFromData(data);
+          if (!_isAnimating) {
+            _updateBoardFromData(data);
+          }
         }
 
         return Scaffold(
