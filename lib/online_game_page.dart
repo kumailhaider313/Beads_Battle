@@ -35,6 +35,9 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
   String? winner;
   bool _isAnimating = false;
   bool _skipNextStreamUpdate = false;
+  bool p1WantsReplay = false;
+  bool p2WantsReplay = false;
+  bool _hasShownAbandonedDialog = false;
 
   final AudioPlayer _audioPlayer = AudioPlayer();
 
@@ -68,6 +71,14 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
     player1Beads = data['p1_beads'] ?? 12;
     player2Beads = data['p2_beads'] ?? 12;
     turn = (data['turn'] == 'two') ? Player.two : Player.one;
+    p1WantsReplay = data['p1_wants_replay'] ?? false;
+    p2WantsReplay = data['p2_wants_replay'] ?? false;
+
+    if (p1WantsReplay && p2WantsReplay && status == 'completed') {
+      if (widget.isPlayer1) {
+        _resetGameForReplay();
+      }
+    }
 
     var rawBoard = data['board'];
     if (rawBoard != null) {
@@ -86,6 +97,80 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
       }
       board = newBoard;
     }
+  }
+
+  Future<void> _resetGameForReplay() async {
+    List<List<String?>> initialBoard = List.generate(5, (_) => List.generate(5, (_) => null));
+    for (int i = 0; i < 2; i++) {
+      for (int j = 0; j < 5; j++) {
+        initialBoard[i][j] = 'one';
+      }
+    }
+    initialBoard[2][0] = 'one';
+    initialBoard[2][1] = 'one';
+
+    for (int i = 3; i < 5; i++) {
+      for (int j = 0; j < 5; j++) {
+        initialBoard[i][j] = 'two';
+      }
+    }
+    initialBoard[2][3] = 'two';
+    initialBoard[2][4] = 'two';
+
+    try {
+      await Supabase.instance.client.from('games').update({
+        'board': initialBoard,
+        'turn': 'one',
+        'p1_beads': 12,
+        'p2_beads': 12,
+        'status': 'playing',
+        'winner': null,
+        'p1_wants_replay': false,
+        'p2_wants_replay': false,
+      }).eq('id', widget.roomId);
+    } catch (_) {}
+  }
+
+  Future<void> _requestPlayAgain() async {
+    _playSound('button.mp3');
+    try {
+      String field = widget.isPlayer1 ? 'p1_wants_replay' : 'p2_wants_replay';
+      await Supabase.instance.client.from('games').update({
+        field: true,
+      }).eq('id', widget.roomId);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error requesting play again: $e')),
+      );
+    }
+  }
+
+  void _confirmLeave() {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text("Leave Game"),
+        content: const Text("Are you sure you want to leave the game? This will forfeit the match."),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text("Cancel")),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              try {
+                await Supabase.instance.client.from('games').update({
+                  'status': 'abandoned',
+                }).eq('id', widget.roomId);
+              } catch (_) {}
+              if (!mounted) return;
+              Navigator.pop(context);
+            },
+            child: const Text("Leave"),
+          ),
+        ],
+      ),
+    );
   }
 
   void _onPointTap(int r, int c) {
@@ -273,6 +358,29 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
           } else if (!_isAnimating) {
             _updateBoardFromData(data);
           }
+
+          if (status == 'abandoned' && !_hasShownAbandonedDialog) {
+            _hasShownAbandonedDialog = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              showDialog(
+                context: context,
+                barrierDismissible: false,
+                builder: (context) => AlertDialog(
+                  title: const Text("Opponent Left"),
+                  content: const Text("Your opponent has left the game."),
+                  actions: [
+                    ElevatedButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        Navigator.pop(context);
+                      },
+                      child: const Text("OK"),
+                    ),
+                  ],
+                ),
+              );
+            });
+          }
         }
 
         return Scaffold(
@@ -282,6 +390,13 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
             centerTitle: true,
             backgroundColor: const Color(0xFF4E342E),
             foregroundColor: Colors.white,
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.exit_to_app),
+                tooltip: "Leave Game",
+                onPressed: _confirmLeave,
+              ),
+            ],
           ),
           body: status == 'waiting'
               ? Center(
@@ -469,13 +584,16 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
   }
 
   Widget _buildBottomPanel() {
+    bool localWantsReplay = widget.isPlayer1 ? p1WantsReplay : p2WantsReplay;
+    bool opponentWantsReplay = widget.isPlayer1 ? p2WantsReplay : p1WantsReplay;
+
     String msg = status == 'completed'
         ? (winner != null ? "$winner Wins!" : "Game Over")
-        : (isMyTurn ? "Your Turn (${widget.playerName})" : "Opponent's Turn...");
+        : (status == 'abandoned' ? "Opponent left the game" : (isMyTurn ? "Your Turn (${widget.playerName})" : "Opponent's Turn..."));
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(25),
+      padding: const EdgeInsets.all(20),
       decoration: const BoxDecoration(
         color: Color(0xFF3E2723),
         borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
@@ -485,8 +603,39 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
         children: [
           Text(
             msg,
-            style: const TextStyle(fontSize: 20, color: Colors.white, fontWeight: FontWeight.bold),
+            style: const TextStyle(fontSize: 18, color: Colors.white, fontWeight: FontWeight.bold),
           ),
+          if (status == 'completed') ...[
+            const SizedBox(height: 12),
+            if (opponentWantsReplay && !localWantsReplay)
+              Container(
+                padding: const EdgeInsets.all(10),
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  color: Colors.amber,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Text(
+                  "Opponent requested Play Again!",
+                  style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
+                ),
+              ),
+            localWantsReplay
+                ? const Text(
+                    "Waiting for opponent to accept...",
+                    style: TextStyle(color: Colors.white70, fontStyle: FontStyle.italic),
+                  )
+                : ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.amber,
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                    ),
+                    onPressed: _requestPlayAgain,
+                    icon: const Icon(Icons.replay),
+                    label: const Text("PLAY AGAIN", style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+          ],
           const SizedBox(height: 8),
           const Text(
             "Developed by Kumail Computer",
