@@ -88,49 +88,150 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     if (name.isEmpty) name = "Player";
 
     setState(() => _isLoading = true);
-    try {
-      // 1. Fetch all waiting rooms
-      final response = await Supabase.instance.client
-          .from('games')
-          .select()
-          .eq('status', 'waiting');
 
-      List<dynamic> waitingRooms = (response as List)
-          .where((room) => room['player2_name'] == null && room['player1_name'] != name)
-          .toList();
+    bool searching = true;
+    String? myRoomCode;
 
-      if (waitingRooms.isNotEmpty) {
-        // Pick a random room from available waiting rooms
-        var randomRoom = waitingRooms[Random().nextInt(waitingRooms.length)];
-        String roomCode = randomRoom['id'];
-
-        // Join the room as Player 2
-        await Supabase.instance.client.from('games').update({
-          'player2_name': name,
-          'status': 'playing',
-        }).eq('id', roomCode);
-
-        if (!mounted) return;
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => OnlineGamePage(
-              roomId: roomCode,
-              playerName: name,
-              isPlayer1: false,
-            ),
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text("Quick Matchmaking"),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(color: Color(0xFF4E342E)),
+            const SizedBox(height: 20),
+            const Text("Searching for an active opponent..."),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              searching = false;
+              if (myRoomCode != null) {
+                Supabase.instance.client.from('games').delete().eq('id', myRoomCode).then((_) {});
+              }
+              Navigator.pop(dialogContext);
+              setState(() => _isLoading = false);
+            },
+            child: const Text("Cancel"),
           ),
-        );
-      } else {
-        // No waiting rooms found, create a new room and wait
-        await _createRoom();
+        ],
+      ),
+    );
+
+    try {
+      while (searching && mounted) {
+        // 1. Check for waiting rooms created by other players
+        final response = await Supabase.instance.client
+            .from('games')
+            .select()
+            .eq('status', 'waiting');
+
+        List<dynamic> waitingRooms = (response as List)
+            .where((room) => room['player2_name'] == null && room['player1_name'] != name)
+            .toList();
+
+        if (waitingRooms.isNotEmpty) {
+          var targetRoom = waitingRooms[Random().nextInt(waitingRooms.length)];
+          String roomCode = targetRoom['id'];
+
+          final updateRes = await Supabase.instance.client
+              .from('games')
+              .update({
+                'player2_name': name,
+                'status': 'playing',
+              })
+              .eq('id', roomCode)
+              .eq('status', 'waiting')
+              .select();
+
+          if (updateRes != null && (updateRes as List).isNotEmpty) {
+            searching = false;
+            if (!mounted) return;
+            Navigator.pop(context); // close dialog
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(
+                builder: (context) => OnlineGamePage(
+                  roomId: roomCode,
+                  playerName: name,
+                  isPlayer1: false,
+                ),
+              ),
+            );
+            return;
+          }
+        }
+
+        // 2. If no room found and we haven't created one yet, create one and wait
+        if (myRoomCode == null) {
+          myRoomCode = _generateRoomCode();
+          List<List<String?>> initialBoard = List.generate(5, (_) => List.generate(5, (_) => null));
+          for (int i = 0; i < 2; i++) {
+            for (int j = 0; j < 5; j++) {
+              initialBoard[i][j] = 'one';
+            }
+          }
+          initialBoard[2][0] = 'one';
+          initialBoard[2][1] = 'one';
+
+          for (int i = 3; i < 5; i++) {
+            for (int j = 0; j < 5; j++) {
+              initialBoard[i][j] = 'two';
+            }
+          }
+          initialBoard[2][3] = 'two';
+          initialBoard[2][4] = 'two';
+
+          await Supabase.instance.client.from('games').insert({
+            'id': myRoomCode,
+            'player1_name': name,
+            'player2_name': null,
+            'turn': 'one',
+            'board': initialBoard,
+            'p1_beads': 12,
+            'p2_beads': 12,
+            'status': 'waiting',
+          });
+        } else {
+          String roomCode = myRoomCode;
+          // Check if someone joined our room
+          final checkRes = await Supabase.instance.client
+              .from('games')
+              .select()
+              .eq('id', roomCode)
+              .maybeSingle();
+
+          if (checkRes != null && checkRes['status'] == 'playing' && checkRes['player2_name'] != null) {
+            searching = false;
+            if (!mounted) return;
+            Navigator.pop(context); // close dialog
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(
+                builder: (context) => OnlineGamePage(
+                  roomId: roomCode,
+                  playerName: name,
+                  isPlayer1: true,
+                ),
+              ),
+            );
+            return;
+          }
+        }
+
+        await Future.delayed(const Duration(milliseconds: 1500));
       }
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error finding random match: $e')),
-      );
-      setState(() => _isLoading = false);
+      if (searching && mounted) {
+        Navigator.pop(context); // close dialog
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Matchmaking error: $e')),
+        );
+        setState(() => _isLoading = false);
+      }
     }
   }
 
