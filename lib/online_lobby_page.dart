@@ -83,6 +83,57 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     }
   }
 
+  Future<void> _playRandomly() async {
+    String name = _nameController.text.trim();
+    if (name.isEmpty) name = "Player";
+
+    setState(() => _isLoading = true);
+    try {
+      // 1. Fetch all waiting rooms
+      final response = await Supabase.instance.client
+          .from('games')
+          .select()
+          .eq('status', 'waiting');
+
+      List<dynamic> waitingRooms = (response as List)
+          .where((room) => room['player2_name'] == null && room['player1_name'] != name)
+          .toList();
+
+      if (waitingRooms.isNotEmpty) {
+        // Pick a random room from available waiting rooms
+        var randomRoom = waitingRooms[Random().nextInt(waitingRooms.length)];
+        String roomCode = randomRoom['id'];
+
+        // Join the room as Player 2
+        await Supabase.instance.client.from('games').update({
+          'player2_name': name,
+          'status': 'playing',
+        }).eq('id', roomCode);
+
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => OnlineGamePage(
+              roomId: roomCode,
+              playerName: name,
+              isPlayer1: false,
+            ),
+          ),
+        );
+      } else {
+        // No waiting rooms found, create a new room and wait
+        await _createRoom();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error finding random match: $e')),
+      );
+      setState(() => _isLoading = false);
+    }
+  }
+
   void _showJoinDialog() {
     final TextEditingController codeController = TextEditingController();
     showDialog(
@@ -226,7 +277,22 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
                                 label: const Text("CREATE ROOM", style: TextStyle(fontSize: 16, letterSpacing: 1.5)),
                               ),
                             ),
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 15),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 55,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.amber[800],
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                                ),
+                                onPressed: _playRandomly,
+                                icon: const Icon(Icons.shuffle),
+                                label: const Text("PLAY RANDOMLY", style: TextStyle(fontSize: 16, letterSpacing: 1.5)),
+                              ),
+                            ),
+                            const SizedBox(height: 15),
                             SizedBox(
                               width: double.infinity,
                               height: 55,
