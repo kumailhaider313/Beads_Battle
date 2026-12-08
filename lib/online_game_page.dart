@@ -681,16 +681,15 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
           if (status == 'completed') ...[
             const SizedBox(height: 12),
             if (opponentWantsReplay && !localWantsReplay)
-              Container(
-                padding: const EdgeInsets.all(10),
-                margin: const EdgeInsets.only(bottom: 10),
-                decoration: BoxDecoration(
-                  color: Colors.amber,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Text(
+              const Padding(
+                padding: EdgeInsets.only(bottom: 10),
+                child: Text(
                   "Opponent requested Play Again!",
-                  style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    color: Colors.amberAccent,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
                 ),
               ),
             localWantsReplay
