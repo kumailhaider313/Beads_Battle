@@ -38,6 +38,7 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
   bool p1WantsReplay = false;
   bool p2WantsReplay = false;
   bool _hasShownAbandonedDialog = false;
+  bool _hasLeftGame = false;
 
   final AudioPlayer _audioPlayer = AudioPlayer();
 
@@ -157,6 +158,7 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
             onPressed: () async {
+              _hasLeftGame = true;
               Navigator.pop(dialogContext);
               try {
                 await Supabase.instance.client.from('games').update({
@@ -359,7 +361,7 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
             _updateBoardFromData(data);
           }
 
-          if (status == 'abandoned' && !_hasShownAbandonedDialog) {
+          if (status == 'abandoned' && !_hasShownAbandonedDialog && !_hasLeftGame) {
             _hasShownAbandonedDialog = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
               showDialog(
