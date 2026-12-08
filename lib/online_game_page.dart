@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -41,6 +42,10 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
   bool _hasShownAbandonedDialog = false;
   bool _hasLeftGame = false;
 
+  Timer? _turnTimer;
+  int _remainingSeconds = 45;
+  Player? _lastTimerTurn;
+
   final AudioPlayer _audioPlayer = AudioPlayer();
 
   @override
@@ -54,6 +59,7 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
 
   @override
   void dispose() {
+    _turnTimer?.cancel();
     _audioPlayer.dispose();
     super.dispose();
   }
@@ -65,6 +71,27 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
   Player get localPlayer => widget.isPlayer1 ? Player.one : Player.two;
   bool get isMyTurn => (turn == Player.one && widget.isPlayer1) || (turn == Player.two && !widget.isPlayer1);
 
+  void _startTurnTimer() {
+    _turnTimer?.cancel();
+    _remainingSeconds = 45;
+    _turnTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || status != 'playing') {
+        timer.cancel();
+        return;
+      }
+      setState(() {
+        if (_remainingSeconds > 0) {
+          _remainingSeconds--;
+        } else {
+          timer.cancel();
+          if (isMyTurn && !_isAnimating) {
+            _triggerAIMoveForPlayer(localPlayer);
+          }
+        }
+      });
+    });
+  }
+
   void _updateBoardFromData(Map<String, dynamic> data) {
     player1Name = data['player1_name'] ?? 'Player 1';
     player2Name = data['player2_name'] ?? 'Waiting for Player 2...';
@@ -75,6 +102,13 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
     turn = (data['turn'] == 'two') ? Player.two : Player.one;
     p1WantsReplay = data['p1_wants_replay'] ?? false;
     p2WantsReplay = data['p2_wants_replay'] ?? false;
+
+    if (_lastTimerTurn != turn || (_turnTimer == null && status == 'playing')) {
+      _lastTimerTurn = turn;
+      if (status == 'playing') {
+        _startTurnTimer();
+      }
+    }
 
     if (p1WantsReplay && p2WantsReplay && status == 'completed') {
       if (widget.isPlayer1) {
@@ -321,7 +355,102 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
     }
   }
 
+  Future<void> _triggerAIMoveForPlayer(Player player) async {
+    if (status != 'playing' || _isAnimating) return;
+
+    List<_MoveOption> allMoves = [];
+    for (int r = 0; r < 5; r++) {
+      for (int c = 0; c < 5; c++) {
+        if (board[r][c] == player) {
+          Point start = Point(r, c);
+          Map<String, _MoveData> moves = {};
+
+          for (int dr = -1; dr <= 1; dr++) {
+            for (int dc = -1; dc <= 1; dc++) {
+              if (dr == 0 && dc == 0) continue;
+              if (dr != 0 && dc != 0 && (start.r + start.c) % 2 != 0) continue;
+              int nr = start.r + dr;
+              int nc = start.c + dc;
+              if (nr >= 0 && nr < 5 && nc >= 0 && nc < 5 && board[nr][nc] == null) {
+                moves["$nr,$nc"] = _MoveData(victims: [], path: [Point(nr, nc)]);
+              }
+            }
+          }
+          _findJumpSequencesForPlayer(start, board, [], [], moves, player);
+
+          moves.forEach((target, data) {
+            allMoves.add(_MoveOption(
+              from: start,
+              to: data.path.last,
+              moveData: data,
+            ));
+          });
+        }
+      }
+    }
+
+    if (allMoves.isNotEmpty) {
+      allMoves.sort((a, b) {
+        if (b.moveData.victims.length != a.moveData.victims.length) {
+          return b.moveData.victims.length.compareTo(a.moveData.victims.length);
+        }
+        double distA = (a.to.r - 2).abs() + (a.to.c - 2).abs().toDouble();
+        double distB = (b.to.r - 2).abs() + (b.to.c - 2).abs().toDouble();
+        return distA.compareTo(distB);
+      });
+
+      _MoveOption best = allMoves.first;
+      setState(() {
+        validMovesMap = { "${best.to.r},${best.to.c}": best.moveData };
+      });
+      _makeMove(best.from, best.to);
+    }
+  }
+
+  void _findJumpSequencesForPlayer(Point current, List<List<Player?>> currentBoard, List<Point> captured, List<Point> path, Map<String, _MoveData> results, Player p) {
+    for (int dr = -1; dr <= 1; dr++) {
+      for (int dc = -1; dc <= 1; dc++) {
+        if (dr == 0 && dc == 0) continue;
+        bool isDiagonal = dr != 0 && dc != 0;
+        if (isDiagonal && (current.r + current.c) % 2 != 0) continue;
+
+        int midR = current.r + dr;
+        int midC = current.c + dc;
+        int endR = current.r + 2 * dr;
+        int endC = current.c + 2 * dc;
+
+        if (endR >= 0 && endR < 5 && endC >= 0 && endC < 5) {
+          Player? midPiece = currentBoard[midR][midC];
+          Player? endPiece = currentBoard[endR][endC];
+
+          if (midPiece != null && midPiece != p && endPiece == null) {
+            Point landingPoint = Point(endR, endC);
+            String landingKey = "$endR,$endC";
+            Point capturedPoint = Point(midR, midC);
+
+            if (!captured.contains(capturedPoint)) {
+              List<Point> newCaptured = List.from(captured)..add(capturedPoint);
+              List<Point> newPath = List.from(path)..add(landingPoint);
+              
+              if (!results.containsKey(landingKey) || results[landingKey]!.victims.length < newCaptured.length) {
+                results[landingKey] = _MoveData(victims: newCaptured, path: newPath);
+              }
+
+              List<List<Player?>> nextBoard = currentBoard.map((row) => List<Player?>.from(row)).toList();
+              nextBoard[current.r][current.c] = null;
+              nextBoard[midR][midC] = null;
+              nextBoard[endR][endC] = p;
+
+              _findJumpSequencesForPlayer(landingPoint, nextBoard, newCaptured, newPath, results, p);
+            }
+          }
+        }
+      }
+    }
+  }
+
   Future<void> _makeMove(Point from, Point to) async {
+    _turnTimer?.cancel();
     String key = "${to.r},${to.c}";
     _MoveData moveData = validMovesMap[key]!;
     
@@ -674,6 +803,26 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (status == 'playing') ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text("Turn Time Left:", style: TextStyle(color: Colors.white70, fontSize: 12)),
+                Text("${_remainingSeconds}s", style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold, fontSize: 13)),
+              ],
+            ),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: _remainingSeconds / 45.0,
+                backgroundColor: Colors.white24,
+                valueColor: const AlwaysStoppedAnimation<Color>(Colors.amberAccent),
+                minHeight: 5,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           Text(
             msg,
             style: const TextStyle(fontSize: 18, color: Colors.white, fontWeight: FontWeight.bold),
@@ -724,4 +873,11 @@ class _MoveData {
   final List<Point> victims;
   final List<Point> path;
   _MoveData({required this.victims, required this.path});
+}
+
+class _MoveOption {
+  final Point from;
+  final Point to;
+  final _MoveData moveData;
+  _MoveOption({required this.from, required this.to, required this.moveData});
 }
