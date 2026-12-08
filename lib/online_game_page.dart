@@ -34,6 +34,7 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
   String? player2Name;
   String? winner;
   bool _isAnimating = false;
+  bool _skipNextStreamUpdate = false;
 
   final AudioPlayer _audioPlayer = AudioPlayer();
 
@@ -239,6 +240,7 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
     }).toList()).toList();
 
     try {
+      _skipNextStreamUpdate = true;
       await Supabase.instance.client.from('games').update({
         'board': boardJson,
         'turn': nextTurn == Player.one ? 'one' : 'two',
@@ -248,6 +250,7 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
         'winner': winName,
       }).eq('id', widget.roomId);
     } catch (e) {
+      _skipNextStreamUpdate = false;
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Error syncing move: $e')),
@@ -265,7 +268,9 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
       builder: (context, snapshot) {
         if (snapshot.hasData && snapshot.data!.isNotEmpty) {
           var data = snapshot.data!.first;
-          if (!_isAnimating) {
+          if (_skipNextStreamUpdate) {
+            _skipNextStreamUpdate = false;
+          } else if (!_isAnimating) {
             _updateBoardFromData(data);
           }
         }
