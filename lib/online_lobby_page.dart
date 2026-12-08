@@ -26,6 +26,27 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     return String.fromCharCodes(Iterable.generate(6, (_) => chars.codeUnitAt(rnd.nextInt(chars.length))));
   }
 
+  List<Map<String, dynamic>> _getInitialBeadsJson() {
+    List<Map<String, dynamic>> beads = [];
+    int idCounter = 0;
+    for (int i = 0; i < 2; i++) {
+      for (int j = 0; j < 5; j++) {
+        beads.add({'id': idCounter++, 'player': 'one', 'r': i, 'c': j, 'isCaptured': false});
+      }
+    }
+    beads.add({'id': idCounter++, 'player': 'one', 'r': 2, 'c': 0, 'isCaptured': false});
+    beads.add({'id': idCounter++, 'player': 'one', 'r': 2, 'c': 1, 'isCaptured': false});
+
+    for (int i = 3; i < 5; i++) {
+      for (int j = 0; j < 5; j++) {
+        beads.add({'id': idCounter++, 'player': 'two', 'r': i, 'c': j, 'isCaptured': false});
+      }
+    }
+    beads.add({'id': idCounter++, 'player': 'two', 'r': 2, 'c': 3, 'isCaptured': false});
+    beads.add({'id': idCounter++, 'player': 'two', 'r': 2, 'c': 4, 'isCaptured': false});
+    return beads;
+  }
+
   Future<void> _createRoom() async {
     String name = _nameController.text.trim();
     if (name.isEmpty) name = "Player 1";
@@ -57,6 +78,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
         'player2_name': null,
         'turn': 'one',
         'board': initialBoard,
+        'beads': _getInitialBeadsJson(),
         'p1_beads': 12,
         'p2_beads': 12,
         'status': 'waiting',
@@ -191,6 +213,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
             'player2_name': null,
             'turn': 'one',
             'board': initialBoard,
+            'beads': _getInitialBeadsJson(),
             'p1_beads': 12,
             'p2_beads': 12,
             'status': 'waiting',

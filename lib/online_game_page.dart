@@ -24,6 +24,7 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
   late Stream<List<Map<String, dynamic>>> _gameStream;
   
   List<List<Player?>> board = List.generate(5, (_) => List.generate(5, (_) => null));
+  List<Bead> beadList = [];
   Player turn = Player.one;
   Point? selectedPoint;
   Map<String, _MoveData> validMovesMap = {};
@@ -98,6 +99,40 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
       }
       board = newBoard;
     }
+
+    var rawBeads = data['beads'];
+    if (rawBeads != null) {
+      int prevCapturedCount = beadList.where((b) => b.isCaptured).length;
+      
+      List<Bead> newBeads = [];
+      for (var item in rawBeads) {
+        newBeads.add(Bead(
+          id: item['id'],
+          player: item['player'] == 'one' ? Player.one : Player.two,
+          r: item['r'],
+          c: item['c'],
+          isCaptured: item['isCaptured'] ?? false,
+        ));
+      }
+
+      int newCapturedCount = newBeads.where((b) => b.isCaptured).length;
+      if (!_isAnimating && newCapturedCount > prevCapturedCount) {
+        _playSound('capture.mp3');
+      } else if (!_isAnimating && newBeads.length == beadList.length && beadList.isNotEmpty) {
+        bool moved = false;
+        for (int i = 0; i < newBeads.length; i++) {
+          if (newBeads[i].r != beadList[i].r || newBeads[i].c != beadList[i].c) {
+            moved = true;
+            break;
+          }
+        }
+        if (moved) {
+          _playSound('move.mp3');
+        }
+      }
+
+      beadList = newBeads;
+    }
   }
 
   Future<void> _resetGameForReplay() async {
@@ -118,9 +153,28 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
     initialBoard[2][3] = 'two';
     initialBoard[2][4] = 'two';
 
+    List<Map<String, dynamic>> initialBeads = [];
+    int idCounter = 0;
+    for (int i = 0; i < 2; i++) {
+      for (int j = 0; j < 5; j++) {
+        initialBeads.add({'id': idCounter++, 'player': 'one', 'r': i, 'c': j, 'isCaptured': false});
+      }
+    }
+    initialBeads.add({'id': idCounter++, 'player': 'one', 'r': 2, 'c': 0, 'isCaptured': false});
+    initialBeads.add({'id': idCounter++, 'player': 'one', 'r': 2, 'c': 1, 'isCaptured': false});
+
+    for (int i = 3; i < 5; i++) {
+      for (int j = 0; j < 5; j++) {
+        initialBeads.add({'id': idCounter++, 'player': 'two', 'r': i, 'c': j, 'isCaptured': false});
+      }
+    }
+    initialBeads.add({'id': idCounter++, 'player': 'two', 'r': 2, 'c': 3, 'isCaptured': false});
+    initialBeads.add({'id': idCounter++, 'player': 'two', 'r': 2, 'c': 4, 'isCaptured': false});
+
     try {
       await Supabase.instance.client.from('games').update({
         'board': initialBoard,
+        'beads': initialBeads,
         'turn': 'one',
         'p1_beads': 12,
         'p2_beads': 12,
@@ -276,23 +330,29 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
       validMovesMap = {};
     });
 
-    Point stepFrom = from;
+    var movingBead = beadList.firstWhere((b) => !b.isCaptured && b.r == from.r && b.c == from.c);
+
     for (int i = 0; i < moveData.path.length; i++) {
       Point nextStep = moveData.path[i];
       
       setState(() {
-        board[stepFrom.r][stepFrom.c] = null;
+        board[movingBead.r][movingBead.c] = null;
+        movingBead.r = nextStep.r;
+        movingBead.c = nextStep.c;
         board[nextStep.r][nextStep.c] = localPlayer;
       });
 
       if (moveData.victims.isNotEmpty) {
         _playSound('capture.mp3');
-        Point prev = stepFrom;
+        Point prev = (i == 0) ? from : moveData.path[i-1];
         int victimR = (prev.r + nextStep.r) ~/ 2;
         int victimC = (prev.c + nextStep.c) ~/ 2;
         
         setState(() {
           board[victimR][victimC] = null;
+          var victimBead = beadList.firstWhere((b) => !b.isCaptured && b.r == victimR && b.c == victimC);
+          victimBead.isCaptured = true;
+          
           if (localPlayer == Player.one) {
             player2Beads--;
           } else {
@@ -303,8 +363,7 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
         _playSound('move.mp3');
       }
 
-      stepFrom = nextStep;
-      await Future.delayed(const Duration(milliseconds: 500));
+      await Future.delayed(const Duration(milliseconds: 600));
     }
 
     setState(() => _isAnimating = false);
@@ -326,10 +385,19 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
       return null;
     }).toList()).toList();
 
+    List<Map<String, dynamic>> beadsJson = beadList.map((b) => {
+      'id': b.id,
+      'player': b.player == Player.one ? 'one' : 'two',
+      'r': b.r,
+      'c': b.c,
+      'isCaptured': b.isCaptured,
+    }).toList();
+
     try {
       _skipNextStreamUpdate = true;
       await Supabase.instance.client.from('games').update({
         'board': boardJson,
+        'beads': beadsJson,
         'turn': nextTurn == Player.one ? 'one' : 'two',
         'p1_beads': player1Beads,
         'p2_beads': player2Beads,
@@ -416,7 +484,7 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
                         const SizedBox(height: 20),
                         SelectableText(
                           "Room Code: ${widget.roomId}",
-                          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Color(0xFFB71C1C)),
+                          style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Color(0xFFB71C1C)),
                         ),
                         const SizedBox(height: 10),
                         const Text("Share this code with your friend!", style: TextStyle(color: Colors.brown)),
@@ -504,42 +572,45 @@ class _OnlineGamePageState extends State<OnlineGamePage> {
     double hitAreaSize = step;
 
     List<Widget> beads = [];
-
-    for (int r = 0; r < 5; r++) {
-      for (int c = 0; c < 5; c++) {
-        Player? player = board[r][c];
-        if (player != null) {
-          bool isSelected = selectedPoint?.r == r && selectedPoint?.c == c;
-          beads.add(
-            Positioned(
-              left: offset + (c * step) - (beadSize / 2),
-              top: offset + (r * step) - (beadSize / 2),
-              child: AnimatedScale(
-                scale: isSelected ? 1.2 : 1.0,
-                duration: const Duration(milliseconds: 200),
-                child: Container(
-                  width: beadSize,
-                  height: beadSize,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: player == Player.one ? Colors.red[700]! : Colors.blue[800]!,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.3),
-                        blurRadius: 4,
-                        offset: const Offset(2, 2),
-                      )
-                    ],
-                    border: isSelected 
-                      ? Border.all(color: Colors.white, width: 3) 
-                      : Border.all(color: Colors.black26, width: 1),
-                  ),
+    
+    for (var bead in beadList) {
+      if (bead.isCaptured) continue;
+      
+      bool isSelected = selectedPoint?.r == bead.r && selectedPoint?.c == bead.c;
+      
+      beads.add(
+        AnimatedPositioned(
+          key: ValueKey(bead.id),
+          duration: const Duration(milliseconds: 600),
+          curve: Curves.easeInOut,
+          left: offset + (bead.c * step) - (beadSize / 2),
+          top: offset + (bead.r * step) - (beadSize / 2),
+          child: IgnorePointer(
+            child: AnimatedScale(
+              scale: isSelected ? 1.2 : 1.0,
+              duration: const Duration(milliseconds: 200),
+              child: Container(
+                width: beadSize,
+                height: beadSize,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: bead.player == Player.one ? Colors.red[700]! : Colors.blue[800]!,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.3),
+                      blurRadius: 4,
+                      offset: const Offset(2, 2),
+                    )
+                  ],
+                  border: isSelected 
+                    ? Border.all(color: Colors.white, width: 3) 
+                    : Border.all(color: Colors.black26, width: 1),
                 ),
               ),
             ),
-          );
-        }
-      }
+          ),
+        ),
+      );
     }
 
     for (int r = 0; r < 5; r++) {
